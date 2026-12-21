@@ -49,6 +49,9 @@ Setting one variable moves the entire tree.
 - **User insists on a directory junction (mklink /J)** → Explain the paradox in
   references/why-junction-fails.md before proceeding; offer the env-var method instead.
 - **Migration already done, user wants verification** → Jump to Step 5.
+- **Source already deleted but logs keep reappearing on old drive** → A hardcoded auxiliary
+  pointer, not a failed migration. See references/hidden-pointers.md before touching anything.
+- **User wants to delete the old source copy** → Step 6, then references/cleanup-source.md.
 
 ## The Migration Workflow
 
@@ -118,8 +121,34 @@ a setting changed after restart persists on the new drive.
 ### Step 6 — Clean up the source copy (only after confirmation)
 
 Keep the original source directory for several days as a rollback safety net. Delete it only
-after the user confirms stable operation on the new drive. Prefer the Recycle Bin; if the
-environment blocks recycle-bin APIs, say so and ask before permanent deletion.
+after the user confirms stable operation on the new drive. This is a multi-step operation with
+its own traps — see references/cleanup-source.md for the full procedure. In brief:
+
+1. **Verify first**: a robocopy `/L` dry-run must prove the destination is newer/more complete
+   and that source-only files are all disposable runtime scratch. Never delete on "they look alike."
+2. **Observe**: a frozen source-directory mtime across several days is the cleanest signal.
+3. **Purge fast**: a Python per-file loop is far too slow for ~43k files. Use the robocopy
+   empty-directory `/MIR` mirror trick instead.
+4. **Expect a few mapped DLLs**: if delete returns `UnauthorizedAccessException` even with
+   FullControl and the file opens exclusively, it is mapped into a running process — only a
+   reboot releases it. Do not kill the host (your own session) for a few MB.
+5. **Prefer the Recycle Bin**; if the environment blocks recycle-bin APIs, say so and ask before
+   permanent deletion. For reboot-only leftovers, deploy a self-removing startup cleanup script
+   (scripts/cleanup-source.ps1).
+
+## What a Reboot Does and Does Not Fix
+
+After cleanup, leftover symptoms must be classified before deciding to reboot:
+
+| Symptom | Root cause | Reboot fixes it? |
+|---|---|---|
+| A few DLLs/EXEs won't delete | runtime file mapping | **Yes** — process exit releases the handle |
+| A session-only `set` pointer reverted | pointer lived only in memory | No — use `setx` instead |
+| Diagnostic logs still write to old drive | hardcoded path from `homedir()` | **No** — recomputed every launch |
+
+The principle: **a reboot resets runtime state but faithfully re-executes code.** If the wrong
+path is baked into code (e.g. `WORKBUDDY_ACTIVATION_MARKER_DIR` computed as
+`homedir() + \.workbuddy\logs`), restarting reproduces it. See references/hidden-pointers.md.
 
 ## Non-Negotiable Constraints
 
@@ -127,14 +156,21 @@ environment blocks recycle-bin APIs, say so and ask before permanent deletion.
   that script terminates — the "can't lift the chair you're sitting on" paradox. Verification
   can be done in-session; switching cannot.
 - NEVER delete the source original until the user explicitly confirms the new drive works.
-- Ask before any system-settings change (autostart, shortcuts, persistent environment vars).
+- Before deleting, prove the destination is a superset with a robocopy `/L` dry-run; source-only
+  files must all be confirmed disposable.
+- NEVER kill the host process just to delete a few mapped DLLs — that ends your own session.
+  Defer to a reboot or a startup cleanup script.
+- Ask before any system-settings change (autostart, shortcuts, persistent environment vars,
+  rebooting the machine).
 - Ask before uploading or publishing anything — this is a standing user rule.
+- Record the decision if you choose to stop chasing a low-impact hardcoded log path.
 
 ## Resources
 
 ### scripts/
 - switch-to-d.bat — ready-to-customize one-click migration script (pure ASCII/CRLF).
 - verify-location.ps1 — read-only verifier inspecting live process command lines.
+- cleanup-source.ps1 — reboot-safe self-removing cleanup script for leftover mapped files.
 
 ### references/
 - finding-the-pointer.md — extracting config-dir resolution logic from app.asar.
@@ -142,3 +178,5 @@ environment blocks recycle-bin APIs, say so and ask before permanent deletion.
 - bat-encoding-trap.md — UTF-8 + brackets cmd.exe parsing trap and its fix.
 - robocopy-gotchas.md — exit codes, live-source drift, locked-file handling.
 - scanning.md — read-only space reconnaissance and backup-sizing procedure.
+- cleanup-source.md — verifying before delete, fast purge, mapped-DLL diagnosis, reboot-safe cleanup.
+- hidden-pointers.md — persistent vs hardcoded pointers, and the reboot decision framework.
