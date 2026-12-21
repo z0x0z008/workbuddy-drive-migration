@@ -31,13 +31,16 @@ workbuddy-drive-migration/
 ├── SKILL.md                          # workflow + decision tree + hard rules
 ├── scripts/
 │   ├── switch-to-d.bat               # one-click switch (pure ASCII + CRLF)
-│   └── verify-location.ps1           # read-only verifier using process command lines
+│   ├── verify-location.ps1           # read-only verifier using process command lines
+│   └── cleanup-source.ps1            # reboot-safe self-removing cleanup script
 └── references/
     ├── finding-the-pointer.md        # extract the resolution logic from app.asar
     ├── why-junction-fails.md         # the lock paradox and why mklink /J cannot fix it
     ├── bat-encoding-trap.md          # UTF-8 + brackets cmd.exe parsing trap
     ├── robocopy-gotchas.md           # exit codes, live-source drift, locked files
-    └── scanning.md                   # read-only space reconnaissance
+    ├── scanning.md                   # read-only space reconnaissance
+    ├── cleanup-source.md             # verify-before-delete, fast purge, mapped-DLL handling
+    └── hidden-pointers.md            # persistent vs hardcoded pointers, reboot decision framework
 ```
 
 ## Quick start
@@ -58,7 +61,7 @@ workbuddy-drive-migration/
 | 3 | Build one-click switch script | Yes (just writing a file) |
 | 4 | Redirect autostart + Start Menu shortcut | Requires consent |
 | 5 | Verify via live process command lines | Yes |
-| 6 | Delete the source copy | Only after user confirms stable operation |
+| 6 | Verify-then-delete the source copy | Only after user confirms stable operation |
 
 ## Hard-won lessons captured here
 
@@ -73,6 +76,12 @@ workbuddy-drive-migration/
   byte sequences as parentheses and emit `xxx is not recognized` errors.
 - **Verification must inspect the live process command line** — settings and file copies can
   lie; a running process's path cannot.
+- **Deleting the source is its own project** — verify with a robocopy `/L` dry-run first, purge a
+  huge tree with the robocopy empty-`/MIR` trick (not a Python per-file loop), and expect a few
+  mapped DLLs that only a reboot can release.
+- **A reboot resets runtime state but re-executes code** — it frees mapped DLLs, but a hardcoded
+  pointer like `WORKBUDDY_ACTIVATION_MARKER_DIR` (computed from `homedir()`) keeps writing to the
+  old drive no matter how many times you restart.
 
 ## Paths shown in this skill are placeholders
 
